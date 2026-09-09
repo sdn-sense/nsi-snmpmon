@@ -271,12 +271,13 @@ class Frontend(Authorize):
     def maincall(self, environ, start_response):
         """Main call for WSGI"""
         # Certificate must be valid
-        try:
-            environ["CERTINFO"] = self.getCertInfo(environ)
-            self.validateCertificate(environ)
-        except Exception as ex:
-            start_response('401 Unauthorized', self.headers)
-            return [bytes(f'Unauthorized access. {str(ex)}', "UTF-8")]
+        if environ.get('SNMPMON_OPEN_AUTH', '') != 'true':
+            try:
+                environ["CERTINFO"] = self.getCertInfo(environ)
+                self.validateCertificate(environ)
+            except Exception as ex:
+                start_response('401 Unauthorized', self.headers)
+                return [bytes(f'Unauthorized access. {str(ex)}', "UTF-8")]
         if environ['SCRIPT_URL'] == '/metrics':
             start_response('200 OK', self.headers)
             return self.metrics()
