@@ -1,41 +1,4 @@
 ---
-apiVersion: cert-manager.io/v1
-kind: Issuer
-metadata:
-  name: letsencrypt
-  namespace: opennsa
-spec:
-  acme:
-    email: juztas@gmail.com
-    preferredChain: ""
-    privateKeySecretRef:
-      name: issuer-account-key
-    server: https://acme-v02.api.letsencrypt.org/directory
-    solvers:
-    - http01:
-        ingress:
-          class: haproxy
-          ingressTemplate:
-            metadata:
-              annotations:
-                ingress.kubernetes.io/ssl-redirect: "false"
-          serviceType: ClusterIP
----
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  annotations:
-  name: cert-nsi-snmpmon-prpdev
-  namespace: opennsa
-spec:
-  commonName: nsi-snmpmon-prpdev.nrp-nautilus.io
-  dnsNames:
-  - nsi-snmpmon-prpdev.nrp-nautilus.io
-  issuerRef:
-    kind: Issuer
-    name: letsencrypt
-  secretName: cert-nsi-snmpmon-prpdev
----
 apiVersion: v1
 data:
   snmp-mon.yaml: |
@@ -51,13 +14,6 @@ data:
     tmpdir: '/opt/snmpmon/output/'
 
 
-    # Whicch clients to allow to access the API
-    # For autogole monitoring to be able to access the API, add the following to the list:
-    # /C=US/ST=California/L=Pasadena/O=Caltech/CN=sdn-sense.dev/C=US/ST=California/L=Pasadena/O=Caltech/CN=autogole-grafana-prometheus.ultralight.org
-    authorize_dns:
-      - "/C=US/ST=California/L=Pasadena/O=Caltech/CN=sdn-sense.dev/C=US/ST=California/L=Pasadena/O=Caltech/CN=autogole-grafana-prometheus.ultralight.org"
-      - "/C=US/O=Let's Encrypt/CN=R3/CN=nsi-snmpmon-prpdev.nrp-nautilus.io"
-      - "/DC=ch/DC=cern/CN=CERN Grid Certification Authority/DC=ch/DC=cern/OU=Organic Units/OU=Users/CN=jbalcas/CN=751133/CN=Justas Balcas"
     # For snmpParams - see here for accepted keys:
     # https://easysnmp.readthedocs.io/en/latest/session_api.html
     # It covers pretty much all needed features for v1,v2,v3
@@ -199,14 +155,6 @@ spec:
         - mountPath: /etc/snmp-mon.yaml
           name: snmpmon-prpdev
           subPath: snmp-mon.yaml
-        - mountPath: /etc/httpd/certs/cert.pem
-          name: cert-nsi-snmpmon-prpdev
-          readOnly: true
-          subPath: cert.pem
-        - mountPath: /etc/httpd/certs/privkey.pem
-          name: cert-nsi-snmpmon-prpdev
-          readOnly: true
-          subPath: privkey.pem
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
       volumes:
@@ -217,15 +165,6 @@ spec:
           items:
           - key: snmp-mon.yaml
             path: snmp-mon.yaml
-      - name: cert-nsi-snmpmon-prpdev
-        secret:
-          defaultMode: 420
-          items:
-          - key: tls.crt
-            path: cert.pem
-          - key: tls.key
-            path: privkey.pem
-          secretName: cert-nsi-snmpmon-prpdev
       dnsPolicy: ClusterFirst
       restartPolicy: Always
       schedulerName: default-scheduler
@@ -244,32 +183,7 @@ spec:
   - port: 8443
     protocol: TCP
     targetPort: 8443
-    name: https
+    name: http
   selector:
     k8s-app: nsi-snmpmon
   type: ClusterIP
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  namespace: opennsa
-  annotations:
-    kubernetes.io/ingress.class: haproxy
-    haproxy-ingress.github.io/ssl-passthrough: "true"
-  name: nsi-snmpmon
-spec:
-  rules:
-  - host: nsi-snmpmon-prpdev.nrp-nautilus.io
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: nsi-snmpmon
-            port:
-              number: 8443
-  tls:
-  - hosts:
-    - nsi-snmpmon-prpdev.nrp-nautilus.io
-    secretName: cert-nsi-snmpmon-prpdev

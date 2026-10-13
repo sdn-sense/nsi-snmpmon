@@ -18,43 +18,6 @@ fi
 RED='\033[0;31m'
 NC='\033[0m' # No Color
 
-certchecker () {
-  local ERROR=false
-  cdata=`openssl x509 -in $1 -pubkey -noout -outform pem`
-  cexitcode=$?
-  kdata=`openssl pkey -in $2 -pubout -outform pem`
-  kexitcode=$?
-  if [ $cexitcode != 0 ] || [ $kexitcode != 0 ]; then
-    echo -e "${RED}ERROR: Issue with certificate files ($1 $2) NSI-SNMPMon will fail to start.${NC}"
-    echo "You can test this with the following commands:"
-    echo "  openssl x509 -in $1 -pubkey -noout -outform pem"
-    echo "  openssl pkey -in $2 -pubout -outform pem"
-    ERROR=true
-  else
-    csha=`echo $cdata | sha256sum`
-    ksha=`echo $kdata | sha256sum`
-    if [ "$csha" = "$ksha" ]; then
-      echo "Public keys for cert and key match. OK"
-    else
-      echo -e "${RED}Public keys for cert and key do not match.${NC}"
-      echo "You can test this with the following commands and output must be equal:"
-      echo "  openssl x509 -in $1 -pubkey -noout -outform pem | sha256sum"
-      echo "  openssl pkey -in $2 -pubout -outform pem | sha256sum"
-    fi
-    if openssl x509 -checkend 86400 -noout -in $1
-    then
-      echo -e "Certificate $1 is valid. OK"
-    else
-      echo -e "${RED}Certificate $1 expired or expires in 1 day. Please update certificate. NSI-SNMPMon will fail to start${NC}"
-      ERROR=true
-    fi
-  fi
-  if [ "$ERROR" = true ]; then
-    return 1
-  fi
-  return 0
-}
-
 DOCKERNET="-p 8080:80 -p 8443:443"
 while getopts i:n: flag
 do
@@ -79,7 +42,7 @@ if [ $ISPODMAN -eq 0 ]; then
   LOGOPTIONS="--log-driver=json-file --log-opt max-size=10m --log-opt max-file=10"
 fi
 
-declare -a ARRAY=("cbe5624a736c0098058ca204fe222d9a89b7db3e  conf/snmp-mon.yaml" "07166fdb7889a194d2c1b5f3ce271c9a244d5e0d  conf/cert.pem" "a4b813fbafbf7ec944fce3d6f0b5bfdff118c06b  conf/privkey.pem")
+declare -a ARRAY=("acf52e8aa58d73fc036acdf4a5f02524ca522c46  conf/snmp-mon.yaml")
 
 length=${#ARRAY[@]}
 
@@ -97,13 +60,6 @@ do
   fi
 done
 
-echo "=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-="
-echo "Testing certificates conf/{cert,privkey}.pem"
-certchecker conf/cert.pem conf/privkey.pem
-if [ $? != 0 ]; then
-  ERROR=true
-fi
-
 if [ "$ERROR" = true ]; then
   echo "There was errors in configuration files. NSI-SNMPMon will not start. Please fix errors and try again."
   exit 1
@@ -113,8 +69,6 @@ fi
 docker run \
        -dit --name nsi-snmpmon \
        -v $(pwd)/conf/snmp-mon.yaml:/etc/snmp-mon.yaml \
-       -v $(pwd)/conf/cert.pem:/etc/httpd/certs/cert.pem \
-       -v $(pwd)/conf/privkey.pem:/etc/httpd/certs/privkey.pem \
        $DOCKERNET \
        --restart always \
        -e LISTEN_SNMPMON_PORT=8443 \

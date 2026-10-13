@@ -6,12 +6,6 @@ logParams:
   rotateTime: 'midnight'
   backupCount: 5
 
-# What clients to allow to access the API
-# For autogole monitoring to be able to access the API, add the following to the list:
-# /C=US/ST=California/L=Pasadena/O=Caltech/CN=sdn-sense.dev/C=US/ST=California/L=Pasadena/O=Caltech/CN=autogole-grafana-prometheus.ultralight.org
-authorize_dns:
-  - '/C=US/ST=California/L=Pasadena/O=Caltech/CN=sdn-sense.dev/C=US/ST=California/L=Pasadena/O=Caltech/CN=autogole-grafana-prometheus.ultralight.org'
-
 # TMP Dir to save output from SNMP in json format.
 tmpdir: '/opt/snmpmon/output/'
 

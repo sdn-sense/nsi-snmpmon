@@ -11,8 +11,6 @@ import os
 import os.path
 import time
 import json
-from datetime import datetime
-from datetime import timezone
 from prometheus_client import generate_latest, CollectorRegistry
 from prometheus_client import Gauge
 from prometheus_client import Info
@@ -24,14 +22,14 @@ from SNMPMon.utilities import getUTCnow
 from SNMPMon.utilities import getConfig
 
 
-class Authorize():
-    """Authorize class for SNMPMon. Authorize users based on certificate."""
-    def __init__(self, config, logger):
-        self.config = config
-        self.logger = logger
-        self.allowedCerts = []
+class Frontend():
+    """Frontend for SNMPMon. Exposes SNMP Data in Prometheus format."""
+    def __init__(self):
+        self.config = getConfig('/etc/snmp-mon.yaml')
+        self.logger = getStreamLogger(**self.config.get('logParams', {}))
+        self.headers = [('Cache-Control', 'no-cache, no-store, must-revalidate'),
+                        ('Pragma', 'no-cache'), ('Expires', '0'), ('Content-Type', 'text/plain')]
         self.allowedUrls = {}
-        self.loadAuthorized()
         self.generateUrls()
 
     def generateUrls(self):
@@ -41,62 +39,6 @@ class Authorize():
             return
         for device in self.config.get('snmpMon', {}).keys():
             self.allowedUrls[f"/{device}/metrics"] = device
-
-    def loadAuthorized(self):
-        """Load all authorized users for FE from git."""
-        for item in self.config.get('authorize_dns', []):
-            self.allowedCerts.append(item)
-
-    def getCertInfo(self, environ):
-        """Get certificate info."""
-        out = {}
-        for key in ['SSL_CLIENT_V_REMAIN', 'SSL_CLIENT_S_DN',
-                    'SSL_CLIENT_I_DN', 'SSL_CLIENT_V_START', 'SSL_CLIENT_V_END']:
-            if key not in environ:
-                self.logger.debug('Request without certificate. Unauthorized')
-                raise Exception('Unauthorized access. Request without certificate.')
-        out['subject'] = environ['SSL_CLIENT_S_DN']
-        out['notAfter'] = int(datetime.strptime(environ['SSL_CLIENT_V_END'], "%b %d %H:%M:%S %Y %Z").timestamp())
-        out['notBefore'] = int(datetime.strptime(environ['SSL_CLIENT_V_START'], "%b %d %H:%M:%S %Y %Z").timestamp())
-        out['issuer'] = environ['SSL_CLIENT_I_DN']
-        out['fullDN'] = f"{out['issuer']}{out['subject']}"
-        return out
-
-    def checkAuthorized(self, environ):
-        """Check if user is authorized."""
-        if environ['CERTINFO']['fullDN'] in self.allowedCerts:
-            return True
-        self.logger.info(f"User DN {environ['CERTINFO']['fullDN']} is not in authorized list. Full info: {environ['CERTINFO']}")
-        raise Exception(f"User DN {environ['CERTINFO']['fullDN']} is not in authorized list. Full info: {environ['CERTINFO']}")
-
-    def validateCertificate(self, environ):
-        """Validate certification validity."""
-        timestamp = int(datetime.now(timezone.utc).timestamp())
-        if 'CERTINFO' not in environ:
-            raise Exception('Certificate not found. Unauthorized')
-        for key in ['subject', 'notAfter', 'notBefore', 'issuer', 'fullDN']:
-            if key not in list(environ['CERTINFO'].keys()):
-                self.logger.info(f'{key} not available in certificate retrieval')
-                raise Exception('Unauthorized access')
-        # Check time before
-        if environ['CERTINFO']['notBefore'] > timestamp:
-            self.logger.info(f"Certificate Invalid. Current Time: {timestamp} NotBefore: {environ['CERTINFO']['notBefore']}")
-            raise Exception(f"Certificate Invalid. Full Info: {environ['CERTINFO']}")
-        # Check time after
-        if environ['CERTINFO']['notAfter'] < timestamp:
-            self.logger.info(f"Certificate Invalid. Current Time: {timestamp} NotAfter: {environ['CERTINFO']['notAfter']}")
-            raise Exception(f"Certificate Invalid. Full Info: {environ['CERTINFO']}")
-        # Check DN in authorized list
-        return self.checkAuthorized(environ)
-
-class Frontend(Authorize):
-    """Frontend for SNMPMon. Exposes SNMP Data in Prometheus format."""
-    def __init__(self):
-        self.config = getConfig('/etc/snmp-mon.yaml')
-        self.logger = getStreamLogger(**self.config.get('logParams', {}))
-        self.headers = [('Cache-Control', 'no-cache, no-store, must-revalidate'),
-                        ('Pragma', 'no-cache'), ('Expires', '0'), ('Content-Type', 'text/plain')]
-        Authorize.__init__(self, self.config, self.logger)
 
     def metrics(self, host = None):
         """Return metrics view"""
@@ -270,13 +212,6 @@ class Frontend(Authorize):
 
     def maincall(self, environ, start_response):
         """Main call for WSGI"""
-        # Certificate must be valid
-        try:
-            environ["CERTINFO"] = self.getCertInfo(environ)
-            self.validateCertificate(environ)
-        except Exception as ex:
-            start_response('401 Unauthorized', self.headers)
-            return [bytes(f'Unauthorized access. {str(ex)}', "UTF-8")]
         if environ['SCRIPT_URL'] == '/metrics':
             start_response('200 OK', self.headers)
             return self.metrics()
