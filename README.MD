@@ -1,5 +1,7 @@
 # NSI SNMPMonitor
 
+SENSE documentation: [https://sdn-sense.dev](https://sdn-sense.dev/).
+
 This is a simple SNMP monitor that uses the Python3 SNMP library to monitor a device and expose SNMP Metrics in Prometheus format. It also runs a simple web server to expose the metrics over plain HTTP (no TLS, no client certificate authentication). It is meant to run as a private service: restrict access at the network level (e.g. a Kubernetes NetworkPolicy allowing only Prometheus/RTMon) and do not expose it publicly.
 
 ## How to run
