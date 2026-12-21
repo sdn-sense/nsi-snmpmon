@@ -1,14 +1,16 @@
- FROM almalinux:8
+FROM almalinux:9
 
 MAINTAINER Justas Balcas <juztas@gmail.com>
 
-RUN yum -y install wget epel-release &&  yum -y install git python39 python39-pyyaml python39-devel gcc net-snmp-libs net-snmp-devel openssl-devel httpd httpd-devel python39-mod_wsgi mod_ssl cronie python3-pyOpenSSL fetch-crl && yum clean all
-
-RUN rpm -i https://repo.opensciencegrid.org/osg/23-main/el8/release/x86_64/Packages/o/osg-ca-certs-1.136-1.osg23.el8.noarch.rpm
+# python3.12 rather than the EL9 default 3.9: fixed releases of urllib3, requests and friends need Python >= 3.10.
+RUN dnf -y install epel-release && dnf -y update && \
+    dnf -y install wget git python3.12 python3.12-devel python3.12-pip python3.12-mod_wsgi gcc net-snmp-libs net-snmp-devel openssl-devel httpd httpd-devel mod_ssl cronie fetch-crl && \
+    dnf -y install https://repo.osg-htc.org/osg/25-main/osg-25-main-el9-release-latest.rpm && \
+    dnf -y install osg-ca-certs && dnf clean all
 
 # Install pip, supervisor and superlance (upgrade it)
-RUN pip3 install --no-cache-dir --upgrade setuptools pip && \
-    pip3 install --no-cache-dir supervisor superlance
+RUN python3.12 -m pip install --no-cache-dir --upgrade setuptools pip && \
+    python3.12 -m pip install --no-cache-dir supervisor superlance
 
 RUN mkdir -p /opt/snmpmon/output/ && \
     mkdir -p /opt/httprequests/ && \
@@ -20,8 +22,12 @@ RUN mkdir -p /opt/snmpmon/output/ && \
 
 RUN wget https://raw.githubusercontent.com/sdn-sense/rm-configs/master/CAs/SiteRM.pem -O /etc/grid-security/certificates/e52ac827.0
 RUN cd /opt/snmpmon && git clone https://github.com/sdn-sense/nsi-snmpmon
-RUN pip3 install -r /opt/snmpmon/nsi-snmpmon/requirements.txt || exit $?
-RUN cd /opt/snmpmon/nsi-snmpmon && python3 setup.py install || exit $?
+RUN python3.12 -m pip install --no-cache-dir -r /opt/snmpmon/nsi-snmpmon/requirements.txt || exit $?
+# setup.py install, not pip: pip would put the absolute data_files paths (/etc/httpd/...) under /usr/local.
+RUN cd /opt/snmpmon/nsi-snmpmon && python3.12 setup.py install || exit $?
+
+# Compilers and headers are only needed for the pip builds above (easysnmp, psutil, mod-wsgi).
+RUN dnf -y remove gcc python3.12-devel net-snmp-devel openssl-devel httpd-devel && dnf -y autoremove && dnf clean all
 
 EXPOSE 80 443
 
